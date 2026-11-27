@@ -11,12 +11,9 @@
     window.enableTouchMouseBridge = enabled;
 
     if (enabled) {
-        window.touchMousePageZoom = __PAGE_ZOOM__;
         window.touchMouseCursorSpeed = __CURSOR_SPEED__;
         window.touchMouseAcceleration = 1.0;
         window.touchMouseScrollSpeed = 2.0;
-    } else {
-        window.touchMousePageZoom = 1.0;
     }
 
     // Cursor-Punkt nur sichtbar, solange die Brücke aktiv ist

@@ -13,7 +13,8 @@
 */
 
 
-var css = "* { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; -webkit-user-drag: none !important; } img, a, video, canvas { -webkit-user-drag: none !important; user-drag: none !important; }";
+// Tap-Highlight und Fokus-Rahmen würden sonst als blauer Rand um die VM erscheinen
+var css = "* { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; -webkit-user-drag: none !important; -webkit-tap-highlight-color: transparent !important; } *:focus, *:focus-visible { outline: none !important; } img, a, video, canvas { -webkit-user-drag: none !important; user-drag: none !important; }";
 var style = document.createElement('style');
 style.type = 'text/css';
 style.appendChild(document.createTextNode(css));

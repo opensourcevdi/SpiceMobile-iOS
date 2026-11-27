@@ -10,7 +10,7 @@
  - Converts single-finger touch into relative cursor/mouse events (touchpad style).
  - Tap = left click, long-press = drag, two-finger tap = right click, two-finger move = scroll.
  - Configured at runtime via window properties (see configureTouchBridge.js):
-   enableTouchMouseBridge, touchMousePageZoom, touchMouseCursorSpeed (default 1.6),
+   enableTouchMouseBridge, touchMouseCursorSpeed (default 1.6),
    touchMouseAcceleration (0 = off, 1 = default), touchMouseScrollSpeed (default 2.0)
 */
 
@@ -38,8 +38,6 @@
     });
   }
 
-  // Page zoom factor from native
-  defineOption('touchMousePageZoom', 1.0);
   // Pointer acceleration strength: 0 = linear, 1 = default curve
   defineOption('touchMouseAcceleration', 1.0);
   // Scroll speed multiplier for two-finger scrolling
@@ -55,10 +53,7 @@
   }
 
   function getEffectiveScale() {
-    // Combine viewport scale and the native-provided page zoom
-    const v = getViewportScale();
-    const p = (typeof window.touchMousePageZoom === 'number' && window.touchMousePageZoom > 0) ? window.touchMousePageZoom : 1;
-    return v * p;
+    return getViewportScale();
   }
 
   function haptic() {
@@ -111,6 +106,8 @@
   let multiLastY = 0;
   let multiMoved = false;
   let multiMaxTouches = 0;
+  let multiLongPressTimer = null;
+  let multiRightClickSent = false;
 
   // True as soon as touches are fed in from the phone touchpad (controller mode).
   // The coordinates then do not belong to this page, so e.g. scrolling happens at the cursor.
@@ -120,6 +117,10 @@
 
   function cancelLongPress() {
     if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+  }
+
+  function cancelMultiLongPress() {
+    if (multiLongPressTimer) { clearTimeout(multiLongPressTimer); multiLongPressTimer = null; }
   }
 
   function ensureCursor() {
@@ -300,6 +301,18 @@
       multiLastY = multiStartY;
       multiMoved = false;
       multiMaxTouches = 0;
+      multiRightClickSent = false;
+
+      // Two fingers held still = right click (a quick two-finger tap does the same on release)
+      cancelMultiLongPress();
+      multiLongPressTimer = setTimeout(function() {
+        multiLongPressTimer = null;
+        if (!multiTouchActive || multiMoved || multiMaxTouches !== 2) return;
+        multiRightClickSent = true;
+        flushCursor();
+        dispatchRightClick();
+        haptic();
+      }, longPressDelay);
     }
     multiMaxTouches = Math.max(multiMaxTouches, count);
     e.preventDefault();
@@ -314,6 +327,7 @@
         const cy = (t1.clientY + t2.clientY) / 2;
         if (!multiMoved && distanceSq(cx, cy, multiStartX, multiStartY) > (twoFingerMoveThreshold * twoFingerMoveThreshold)) {
           multiMoved = true;
+          cancelMultiLongPress();
         }
         // Two-finger scroll starts once the fingers moved clearly, so a tap never scrolls
         if (multiMoved) {
@@ -341,7 +355,8 @@
     if (multiTouchActive) {
       // The gesture ends only when all fingers are up; remaining fingers are ignored to avoid cursor jumps
       if (e.touches.length === 0 || cancelled) {
-        const isTwoFingerTap = !cancelled && !multiMoved && multiMaxTouches === 2 && (Date.now() - multiStartTime) <= twoFingerTapWindow;
+        cancelMultiLongPress();
+        const isTwoFingerTap = !cancelled && !multiMoved && !multiRightClickSent && multiMaxTouches === 2 && (Date.now() - multiStartTime) <= twoFingerTapWindow;
         multiTouchActive = false;
         if (isTwoFingerTap) {
           flushCursor();

@@ -78,7 +78,6 @@ struct WebView: UIViewRepresentable {
     @Binding var requestedURL: URL?
     @Binding var typingBuffer: String
     @Binding var canGoBack: Bool
-    var pageZoom: CGFloat = 0.62
     var cursorSpeed: Double = 2.0
     var isTouchMode = true
     var isPresentedExternally = false
@@ -90,7 +89,6 @@ struct WebView: UIViewRepresentable {
          requestedURL: Binding<URL?>,
          typingBuffer: Binding<String>,
          canGoBack: Binding<Bool> = .constant(false),
-         pageZoom: CGFloat = 0.62,
          cursorSpeed: Double = 2.0,
          isTouchMode: Bool = true,
          isPresentedExternally: Bool = false) {
@@ -103,7 +101,6 @@ struct WebView: UIViewRepresentable {
         self._requestedURL = requestedURL
         self._typingBuffer = typingBuffer
         self._canGoBack = canGoBack
-        self.pageZoom = pageZoom
         self.cursorSpeed = cursorSpeed
     }
 
@@ -180,14 +177,12 @@ struct WebView: UIViewRepresentable {
 
         if Self.isSpiceURL(url) {
             // SPICE-Einstellungen vor dem Laden festhalten
-            webView.pageZoom = pageZoom
             webView.scrollView.isScrollEnabled = false
             webView.scrollView.alwaysBounceVertical = false
             webView.scrollView.alwaysBounceHorizontal = false
             webView.scrollView.panGestureRecognizer.isEnabled = false
         } else {
             // Normales Browser-Verhalten wiederherstellen
-            webView.pageZoom = 1.0
             webView.scrollView.isScrollEnabled = true
             webView.scrollView.alwaysBounceVertical = true
             webView.scrollView.alwaysBounceHorizontal = true
@@ -420,10 +415,10 @@ extension WebView {
             }
 
             if isSpice {
-                webView.pageZoom = parent.pageZoom
                 webView.scrollView.isScrollEnabled = false
                 webView.scrollView.alwaysBounceVertical = false
                 webView.scrollView.alwaysBounceHorizontal = false
+                applyWhiteSpiceBackground()
             }
 
             configureTouchBridge(enabled: isSpice || parent.shouldForceLandscape)
@@ -481,6 +476,20 @@ extension WebView {
             return top
         }
 
+        /// Ersetzt den grauen Hintergrund von spice-html5 um das VM-Bild durch Weiß.
+        private func applyWhiteSpiceBackground() {
+            webView?.underPageBackgroundColor = .white
+            run("""
+            (function() {
+                if (document.getElementById('__whiteSpiceBackground')) return;
+                var style = document.createElement('style');
+                style.id = '__whiteSpiceBackground';
+                style.textContent = 'html, body, #spice-area, .spice-screen, #spice-screen { background: #ffffff !important; }';
+                document.head.appendChild(style);
+            })();
+            """)
+        }
+
         /// Schaltet die Touch-zu-Maus-Brücke im Seiteninhalt ein (SPICE-Session) oder aus.
         private func configureTouchBridge(enabled: Bool) {
             let speed = parent.cursorSpeed.isFinite ? parent.cursorSpeed : 1.0
@@ -488,7 +497,6 @@ extension WebView {
             appliedCursorSpeed = parent.cursorSpeed
             run(JSLoader(fileName: "configureTouchBridge", variables: [
                 "__ENABLED__": "\(enabled && parent.isTouchMode)",
-                "__PAGE_ZOOM__": "\(parent.pageZoom)",
                 "__CURSOR_SPEED__": "\(speed)"
             ]).source)
         }
@@ -614,8 +622,7 @@ private enum KeyScripts {
                     shouldForceLandscape: $shouldForceLandscape,
                     currentURL: $currentURL,
                     requestedURL: $requestedURL,
-                    typingBuffer: $typingBuffer,
-                    pageZoom: 0.95)
+                    typingBuffer: $typingBuffer)
                 .ignoresSafeArea()
         }
     }
