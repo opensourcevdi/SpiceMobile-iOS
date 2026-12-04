@@ -170,6 +170,7 @@ struct WebView: UIViewRepresentable {
         // ohne die Seite neu zu laden
         context.coordinator.parent = self
         context.coordinator.applyTouchSettingsIfChanged()
+        context.coordinator.applyViewportIfChanged()
 
         context.coordinator.syncTypingBuffer(typingBuffer)
 
@@ -224,6 +225,8 @@ extension WebView {
         // Zuletzt an die Seite übergebene Touch-Einstellungen
         private var appliedTouchMode: Bool?
         private var appliedCursorSpeed: Double?
+        // Zuletzt gesetzter Viewport-Modus (true = externes Display)
+        private var appliedExternalViewport: Bool?
         private var modifiers = ModifierState()
         private var lastTypingBuffer: String
         private var observers: [NSObjectProtocol] = []
@@ -423,6 +426,10 @@ extension WebView {
 
             configureTouchBridge(enabled: isSpice || parent.shouldForceLandscape)
 
+            // Nach jedem Laden ist der Viewport-Meta-Tag wieder neu, daher erneut anwenden
+            appliedExternalViewport = nil
+            applyViewportIfChanged()
+
             DispatchQueue.main.async {
                 self.clearModifiers()
             }
@@ -506,6 +513,35 @@ extension WebView {
             guard let webView, appliedTouchMode != nil else { return }
             guard appliedTouchMode != parent.isTouchMode || appliedCursorSpeed != parent.cursorSpeed else { return }
             configureTouchBridge(enabled: WebView.isSpiceURL(webView.url) || parent.shouldForceLandscape)
+        }
+
+        /// Auf dem externen Display muss der Layout-Viewport der echten Größe entsprechen. Ohne `width=device-width`
+        /// nimmt WebKit 980 px und skaliert die Seite hoch, was weiße Ränder und eine falsche VM-Auflösung ergibt.
+        /// Am Handy bleibt der bisherige Viewport, damit sich die Darstellung dort nicht ändert.
+        func applyViewportIfChanged() {
+            let external = parent.isPresentedExternally && ExternalDisplayManager.shared.hostView != nil
+            guard webView != nil, appliedExternalViewport != external else { return }
+            appliedExternalViewport = external
+
+            let content = external
+                ? "width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no"
+                : "user-scalable=no"
+            run("""
+            (function() {
+                var head = document.head || document.getElementsByTagName('head')[0];
+                if (!head) return;
+                var metas = head.querySelectorAll('meta[name="viewport"]');
+                var meta = metas.length ? metas[metas.length - 1] : null;
+                if (!meta) {
+                    meta = document.createElement('meta');
+                    meta.name = 'viewport';
+                    head.appendChild(meta);
+                }
+                meta.content = '\(content)';
+                // spice-html5 passt die VM-Auflösung beim resize-Event an die Fenstergröße an
+                setTimeout(function() { window.dispatchEvent(new Event('resize')); }, 100);
+            })();
+            """)
         }
 
         // MARK: WKScriptMessageHandler
