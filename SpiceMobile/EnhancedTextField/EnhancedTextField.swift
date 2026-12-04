@@ -49,7 +49,7 @@ struct EnhancedTextField: UIViewRepresentable {
 
         override init(frame: CGRect) {
             super.init(frame: frame)
-            self.returnKeyType = .done
+            self.returnKeyType = .default
             self.inputAccessoryView = buildFunctionKeysAccessory()
             self.autocorrectionType = .no
             self.spellCheckingType = .no
@@ -65,7 +65,7 @@ struct EnhancedTextField: UIViewRepresentable {
 
         required init?(coder: NSCoder) {
             super.init(coder: coder)
-            self.returnKeyType = .done
+            self.returnKeyType = .default
             self.inputAccessoryView = buildFunctionKeysAccessory()
             self.autocorrectionType = .no
             self.spellCheckingType = .no
@@ -96,6 +96,23 @@ struct EnhancedTextField: UIViewRepresentable {
         override func deleteBackward() {
             onBackspace?(text?.isEmpty == true)
             super.deleteBackward()
+        }
+
+        // Externe Tastatur: Tasten nicht als Text einfügen, sondern positionsgetreu an die VM weiterreichen.
+        // Enter löst dadurch auch kein textFieldShouldReturn aus und schließt die Tastatur nicht.
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            let unhandled = HardwareKeyRelay.shared.handle(presses, isDown: true)
+            if !unhandled.isEmpty { super.pressesBegan(unhandled, with: event) }
+        }
+
+        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            let unhandled = HardwareKeyRelay.shared.handle(presses, isDown: false)
+            if !unhandled.isEmpty { super.pressesEnded(unhandled, with: event) }
+        }
+
+        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            let unhandled = HardwareKeyRelay.shared.handle(presses, isDown: false)
+            if !unhandled.isEmpty { super.pressesCancelled(unhandled, with: event) }
         }
 
         override func resignFirstResponder() -> Bool {
@@ -436,7 +453,198 @@ extension EnhancedTextFieldCoordinator: UITextFieldDelegate {
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         onReturn()
-        return true
+        // false: Return wird nur an die VM gesendet, die Tastatur bleibt offen
+        return false
+    }
+}
+
+// MARK: - Hardware keyboard
+
+/// Leitet Tasten einer externen Tastatur positionsgetreu (DOM-`code`/US-`keyCode`) an die Remote-Session weiter.
+/// Das Tastaturlayout der VM bestimmt das Zeichen, Modifier werden einzeln gedrückt und losgelassen.
+/// Wird vom Hidden-TextField und vom WebView-Container (wenn die Bildschirmtastatur zu ist) genutzt.
+final class HardwareKeyRelay {
+    static let shared = HardwareKeyRelay()
+
+    private struct Key {
+        let name: String    // DOM-`key` für nicht druckbare Tasten
+        let code: String
+        let keyCode: Int
+    }
+
+    private static let leftControl = Key(name: "Control", code: "ControlLeft", keyCode: 17)
+    private static let leftAlt = Key(name: "Alt", code: "AltLeft", keyCode: 18)
+
+    /// HID-Usage (UIKeyboardHIDUsage.rawValue) -> Taste
+    private static let keys: [Int: Key] = {
+        var table: [Int: Key] = [:]
+        for (i, scalar) in "ABCDEFGHIJKLMNOPQRSTUVWXYZ".unicodeScalars.enumerated() {
+            table[0x04 + i] = Key(name: String(scalar).lowercased(), code: "Key\(scalar)", keyCode: Int(scalar.value))
+        }
+        for (i, scalar) in "1234567890".unicodeScalars.enumerated() {
+            table[0x1E + i] = Key(name: String(scalar), code: "Digit\(scalar)", keyCode: Int(scalar.value))
+        }
+        for n in 1...12 {
+            table[0x39 + n] = Key(name: "F\(n)", code: "F\(n)", keyCode: 111 + n)
+        }
+        for n in 1...9 {
+            table[0x58 + n] = Key(name: "\(n)", code: "Numpad\(n)", keyCode: 96 + n)
+        }
+        let others: [(Int, String, String, Int)] = [
+            (0x28, "Enter", "Enter", 13),
+            (0x29, "Escape", "Escape", 27),
+            (0x2A, "Backspace", "Backspace", 8),
+            (0x2B, "Tab", "Tab", 9),
+            (0x2C, " ", "Space", 32),
+            (0x2D, "-", "Minus", 189),
+            (0x2E, "=", "Equal", 187),
+            (0x2F, "[", "BracketLeft", 219),
+            (0x30, "]", "BracketRight", 221),
+            (0x31, "\\", "Backslash", 220),
+            (0x32, "#", "Backslash", 220),          // ISO-Taste neben Enter (deutsch: #)
+            (0x33, ";", "Semicolon", 186),
+            (0x34, "'", "Quote", 222),
+            (0x35, "`", "Backquote", 192),
+            (0x36, ",", "Comma", 188),
+            (0x37, ".", "Period", 190),
+            (0x38, "/", "Slash", 191),
+            (0x39, "CapsLock", "CapsLock", 20),
+            (0x46, "PrintScreen", "PrintScreen", 44),
+            (0x47, "ScrollLock", "ScrollLock", 145),
+            (0x48, "Pause", "Pause", 19),
+            (0x49, "Insert", "Insert", 45),
+            (0x4A, "Home", "Home", 36),
+            (0x4B, "PageUp", "PageUp", 33),
+            (0x4C, "Delete", "Delete", 46),
+            (0x4D, "End", "End", 35),
+            (0x4E, "PageDown", "PageDown", 34),
+            (0x4F, "ArrowRight", "ArrowRight", 39),
+            (0x50, "ArrowLeft", "ArrowLeft", 37),
+            (0x51, "ArrowDown", "ArrowDown", 40),
+            (0x52, "ArrowUp", "ArrowUp", 38),
+            (0x53, "NumLock", "NumLock", 144),
+            (0x54, "/", "NumpadDivide", 111),
+            (0x55, "*", "NumpadMultiply", 106),
+            (0x56, "-", "NumpadSubtract", 109),
+            (0x57, "+", "NumpadAdd", 107),
+            (0x58, "Enter", "NumpadEnter", 13),
+            (0x62, "0", "Numpad0", 96),
+            (0x63, ".", "NumpadDecimal", 110),
+            (0x64, "<", "IntlBackslash", 226),      // ISO-Taste links neben Y (deutsch: <)
+            (0x65, "ContextMenu", "ContextMenu", 93),
+            (0xE0, "Control", "ControlLeft", 17),
+            (0xE1, "Shift", "ShiftLeft", 16),
+            (0xE2, "Alt", "AltLeft", 18),
+            (0xE3, "Meta", "MetaLeft", 91),
+            (0xE4, "Control", "ControlRight", 17),
+            (0xE5, "Shift", "ShiftRight", 16),
+            (0xE7, "Meta", "MetaRight", 92)
+            // 0xE6 (rechte Alt-Taste / AltGr) wird gesondert als Strg+Alt gesendet
+        ]
+        for (usage, name, code, keyCode) in others {
+            table[usage] = Key(name: name, code: code, keyCode: keyCode)
+        }
+        return table
+    }()
+
+    private static let rightAltUsage = 0xE6
+
+    private var heldModifiers: Set<Int> = []
+    private var repeatTimer: Timer?
+    private var repeatingUsage: Int?
+
+    /// Verarbeitet die Presses und gibt die nicht weitergeleiteten zurück (z. B. Globe-Taste), damit sie an `super` gehen.
+    func handle(_ presses: Set<UIPress>, isDown: Bool) -> Set<UIPress> {
+        var unhandled = Set<UIPress>()
+        for press in presses {
+            guard let uiKey = press.key else {
+                unhandled.insert(press)
+                continue
+            }
+            let usage = uiKey.keyCode.rawValue
+            let keys: [(key: String, code: String, keyCode: Int)]
+
+            if usage == Self.rightAltUsage {
+                // AltGr gibt es in spice-html5 nicht; Windows wertet Strg+Alt als AltGr (z. B. für @ und €)
+                let pair = [Self.leftControl, Self.leftAlt].map { (key: $0.name, code: $0.code, keyCode: $0.keyCode) }
+                keys = isDown ? pair : pair.reversed()
+            } else if let key = Self.keys[usage] {
+                keys = [(key: domKey(for: uiKey, fallback: key), code: key.code, keyCode: key.keyCode)]
+            } else {
+                unhandled.insert(press)
+                continue
+            }
+
+            let isModifier = usage >= 0xE0 && usage <= 0xE7
+            if isModifier {
+                if isDown { heldModifiers.insert(usage) } else { heldModifiers.remove(usage) }
+            }
+
+            send(keys, isDown: isDown)
+
+            // Tastenwiederholung wie im Browser: gehaltene Taste sendet wiederholt keydown
+            if isDown && !isModifier {
+                startRepeat(usage: usage, keys: keys)
+            } else if !isDown && repeatingUsage == usage {
+                stopRepeat()
+            }
+        }
+        return unhandled
+    }
+
+    /// Lässt alle gehaltenen Tasten los, z. B. wenn die App in den Hintergrund geht und keine keyup-Events mehr kommen.
+    func releaseAll() {
+        stopRepeat()
+        for usage in heldModifiers {
+            if usage == Self.rightAltUsage {
+                send([Self.leftAlt, Self.leftControl].map { (key: $0.name, code: $0.code, keyCode: $0.keyCode) }, isDown: false)
+            } else if let key = Self.keys[usage] {
+                send([(key: key.name, code: key.code, keyCode: key.keyCode)], isDown: false)
+            }
+        }
+        heldModifiers.removeAll()
+    }
+
+    /// Druckbares Zeichen laut iPad-Layout (für noVNC relevant), sonst der Tastenname.
+    private func domKey(for uiKey: UIKey, fallback key: Key) -> String {
+        let typed = uiKey.characters
+        let isPrintable = typed.count == 1 && !typed.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+        return isPrintable ? typed : key.name
+    }
+
+    private func send(_ keys: [(key: String, code: String, keyCode: Int)], isDown: Bool) {
+        let held: [String: Bool] = [
+            "shift": heldModifiers.contains(0xE1) || heldModifiers.contains(0xE5),
+            "ctrl": heldModifiers.contains(0xE0) || heldModifiers.contains(0xE4) || heldModifiers.contains(Self.rightAltUsage),
+            "alt": heldModifiers.contains(0xE2) || heldModifiers.contains(Self.rightAltUsage),
+            "meta": heldModifiers.contains(0xE3) || heldModifiers.contains(0xE7)
+        ]
+        NotificationCenter.default.post(name: .webViewSendHardwareKey, object: nil, userInfo: [
+            "down": isDown,
+            "keys": keys.map { [$0.key, $0.code, $0.keyCode] as [Any] },
+            "held": held
+        ])
+    }
+
+    private func startRepeat(usage: Int, keys: [(key: String, code: String, keyCode: Int)]) {
+        stopRepeat()
+        repeatingUsage = usage
+        repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.repeatingUsage == usage else { return }
+                self.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.send(keys, isDown: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func stopRepeat() {
+        repeatTimer?.invalidate()
+        repeatTimer = nil
+        repeatingUsage = nil
     }
 }
 

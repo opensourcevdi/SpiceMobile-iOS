@@ -27,6 +27,8 @@ extension Notification.Name {
     static let webViewToggleCommand = Notification.Name("WebViewToggleCommand")
     static let webViewClearModifiers = Notification.Name("WebViewClearModifiers")
     static let webViewSetModifiers = Notification.Name("WebViewSetModifiers")
+    /// Taste der externen Tastatur (userInfo: down, keys, held), gesendet vom HardwareKeyRelay.
+    static let webViewSendHardwareKey = Notification.Name("WebViewSendHardwareKey")
     /// Touches vom Handy-Touchpad im Controller-Modus (userInfo: type, touches, changed).
     static let webViewInjectTouch = Notification.Name("WebViewInjectTouch")
     static let webViewGoBack = Notification.Name("WebViewGoBack")
@@ -39,16 +41,86 @@ extension Notification.Name {
 /// ohne dass die laufende Session neu geladen werden muss.
 final class WebContainerView: UIView {
     let webView: WKWebView
+    private var observers: [NSObjectProtocol] = []
+
+    /// In der SPICE-Session ist der Container First Responder, damit die externe Tastatur auch
+    /// bei geschlossener Bildschirmtastatur bei der VM ankommt.
+    var capturesHardwareKeys = false {
+        didSet {
+            guard capturesHardwareKeys != oldValue else { return }
+            if capturesHardwareKeys {
+                claimKeyboardFocus(force: true)
+            } else {
+                HardwareKeyRelay.shared.releaseAll()
+                if isFirstResponder { _ = resignFirstResponder() }
+            }
+        }
+    }
 
     init(webView: WKWebView) {
         self.webView = webView
         super.init(frame: .zero)
         embedWebView(in: self)
+
+        let center = NotificationCenter.default
+        // Bildschirmtastatur geschlossen: Tastatur-Fokus zurückholen
+        observers.append(center.addObserver(forName: UITextField.textDidEndEditingNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.claimKeyboardFocusLater() }
+        })
+        // Zurück vom Sperrbildschirm / App-Wechsel: Fokus wiederherstellen
+        observers.append(center.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.claimKeyboardFocusLater() }
+        })
+        // Beim Sperren kommen keine keyup-Events mehr, gehaltene Tasten daher loslassen
+        observers.append(center.addObserver(forName: UIScene.willDeactivateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { HardwareKeyRelay.shared.releaseAll() }
+        })
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    override var canBecomeFirstResponder: Bool { capturesHardwareKeys }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        claimKeyboardFocus(force: true)
+    }
+
+    private func claimKeyboardFocusLater() {
+        // Asynchron, damit ein gerade abgegebener First Responder (Hidden-TextField) vollständig zurückgetreten ist
+        DispatchQueue.main.async { [weak self] in self?.claimKeyboardFocus(force: false) }
+    }
+
+    /// `force: false` übernimmt den Fokus nur, wenn gerade niemand First Responder ist (z. B. offene Bildschirmtastatur).
+    private func claimKeyboardFocus(force: Bool) {
+        guard capturesHardwareKeys, window != nil, !isFirstResponder else { return }
+        guard force || UIResponder.currentFirstResponder == nil else { return }
+        _ = becomeFirstResponder()
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard capturesHardwareKeys else { return super.pressesBegan(presses, with: event) }
+        let unhandled = HardwareKeyRelay.shared.handle(presses, isDown: true)
+        if !unhandled.isEmpty { super.pressesBegan(unhandled, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard capturesHardwareKeys else { return super.pressesEnded(presses, with: event) }
+        let unhandled = HardwareKeyRelay.shared.handle(presses, isDown: false)
+        if !unhandled.isEmpty { super.pressesEnded(unhandled, with: event) }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        guard capturesHardwareKeys else { return super.pressesCancelled(presses, with: event) }
+        let unhandled = HardwareKeyRelay.shared.handle(presses, isDown: false)
+        if !unhandled.isEmpty { super.pressesCancelled(unhandled, with: event) }
     }
 
     func embedWebView(in host: UIView) {
@@ -62,6 +134,23 @@ final class WebContainerView: UIView {
             webView.leadingAnchor.constraint(equalTo: host.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: host.trailingAnchor)
         ])
+    }
+}
+
+// MARK: - First responder lookup
+
+private extension UIResponder {
+    private static weak var foundFirstResponder: UIResponder?
+
+    /// Aktueller First Responder; eine Action an `nil` landet bei ihm.
+    static var currentFirstResponder: UIResponder? {
+        foundFirstResponder = nil
+        UIApplication.shared.sendAction(#selector(reportAsFirstResponder), to: nil, from: nil, for: nil)
+        return foundFirstResponder
+    }
+
+    @objc private func reportAsFirstResponder() {
+        UIResponder.foundFirstResponder = self
     }
 }
 
@@ -174,6 +263,8 @@ struct WebView: UIViewRepresentable {
 
         context.coordinator.syncTypingBuffer(typingBuffer)
 
+        container.capturesHardwareKeys = shouldForceLandscape
+
         guard let url = requestedURL else { return }
 
         if Self.isSpiceURL(url) {
@@ -274,6 +365,14 @@ extension WebView {
             }
             observe(.webViewSendTab) { me, _ in me.sendKey(.tab) }
             observe(.webViewSendSuper) { me, _ in me.sendKey(.superKey) }
+            observe(.webViewSendHardwareKey) { me, note in
+                guard let info = note.userInfo,
+                      let isDown = info["down"] as? Bool,
+                      let keys = info["keys"] as? [[Any]],
+                      let held = info["held"] as? [String: Bool],
+                      let script = KeyScripts.hardwareKey(keys: keys, held: held, isDown: isDown) else { return }
+                me.run(script)
+            }
 
             observe(.webViewToggleShift) { me, _ in me.modifiers.shift.toggle(); me.applyModifiers() }
             observe(.webViewToggleControl) { me, _ in me.modifiers.control.toggle(); me.applyModifiers() }
@@ -629,6 +728,19 @@ private enum KeyScripts {
     static func sendCharacter(_ character: Character) -> String {
         let literal = (try? JSONEncoder().encode(String(character))).flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
         return load("sendCharacter", ["__CHARACTER__": literal])
+    }
+
+    /// Sendet keydown bzw. keyup einer Taste der externen Tastatur.
+    static func hardwareKey(keys: [[Any]], held: [String: Bool], isDown: Bool) -> String? {
+        guard let keysData = try? JSONSerialization.data(withJSONObject: keys),
+              let heldData = try? JSONSerialization.data(withJSONObject: held),
+              let keysJSON = String(data: keysData, encoding: .utf8),
+              let heldJSON = String(data: heldData, encoding: .utf8) else { return nil }
+        return load("sendHardwareKey", [
+            "__DOWN__": "\(isDown)",
+            "__KEYS__": keysJSON,
+            "__HELD__": heldJSON
+        ])
     }
 
     static var backspace: String { load("sendBackspace") }

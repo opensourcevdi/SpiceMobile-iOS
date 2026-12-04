@@ -222,7 +222,6 @@ struct VMView: View {
             NotificationCenter.default.post(name: .webViewSendBackspace, object: nil)
         }, onReturn: {
             NotificationCenter.default.post(name: .webViewSendEnter, object: nil)
-            keyboardFocus = false
         })
         .focused($keyboardFocus)
         .textInputAutocapitalization(.never)
@@ -281,6 +280,22 @@ struct VMView: View {
                     OverlayIcon(name: isLayoutEditMode ? "checkmark.circle.fill" : "arrow.up.and.down.and.arrow.left.and.right",
                                 resizable: false,
                                 tint: isLayoutEditMode ? .green : .blue)
+                }
+
+                // Im Layout-Edit-Mode: Home-Button und Control Bar an die ursprüngliche Position zurücksetzen
+                if isLayoutEditMode {
+                    controlButton(disabledInEditMode: false,
+                                  isDisabled: controlBarPosition == .zero && homePosition == .zero) {
+                        withAnimation(.snappy) {
+                            controlBarPosition = .zero
+                            homePosition = .zero
+                        }
+                    } icon: {
+                        OverlayIcon(name: "arrow.counterclockwise.circle.fill",
+                                    resizable: false,
+                                    tint: .orange)
+                    }
+                    .accessibilityLabel("Reset Layout")
                 }
 
                 controlButton {
@@ -389,7 +404,9 @@ private struct LayoutDraggable: ViewModifier {
         content
             .offset(x: position.width + translation.width, y: position.height + translation.height)
             .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
+                // Mindestabstand, damit ein einfaches Tippen (z. B. auf den Haken) nicht als Drag zählt
+                // und die Buttons über isDragging deaktiviert, bevor ihre Aktion ausgelöst wird
+                DragGesture(minimumDistance: 5)
                     .onChanged { value in
                         guard isEnabled else { return }
                         isDragging = true

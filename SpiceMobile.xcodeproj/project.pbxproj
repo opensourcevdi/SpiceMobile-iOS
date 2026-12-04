@@ -58,6 +58,8 @@
 		AB100000000000000000000F /* disableUserScalable.js in Resources */ = {isa = PBXBuildFile; fileRef = AB100000000000000000000D /* disableUserScalable.js */; };
 		AB1000000000000000000011 /* configureTouchBridge.js in Resources */ = {isa = PBXBuildFile; fileRef = AB1000000000000000000010 /* configureTouchBridge.js */; };
 		AB1000000000000000000012 /* configureTouchBridge.js in Resources */ = {isa = PBXBuildFile; fileRef = AB1000000000000000000010 /* configureTouchBridge.js */; };
+		AB1000000000000000000014 /* sendHardwareKey.js in Resources */ = {isa = PBXBuildFile; fileRef = AB1000000000000000000013 /* sendHardwareKey.js */; };
+		AB1000000000000000000015 /* sendHardwareKey.js in Resources */ = {isa = PBXBuildFile; fileRef = AB1000000000000000000013 /* sendHardwareKey.js */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -91,6 +93,7 @@
 		AB100000000000000000000A /* setModifiers.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = setModifiers.js; sourceTree = "<group>"; };
 		AB100000000000000000000D /* disableUserScalable.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = disableUserScalable.js; sourceTree = "<group>"; };
 		AB1000000000000000000010 /* configureTouchBridge.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = configureTouchBridge.js; sourceTree = "<group>"; };
+		AB1000000000000000000013 /* sendHardwareKey.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = sendHardwareKey.js; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -128,6 +131,7 @@
 				AB100000000000000000000A /* setModifiers.js */,
 				AB1000000000000000000007 /* sendCharacter.js */,
 				AB1000000000000000000004 /* sendKey.js */,
+				AB1000000000000000000013 /* sendHardwareKey.js */,
 				AB1000000000000000000001 /* keyboardHelpers.js */,
 				69975F5A2FC47EFC00F9B4A0 /* sendEnter.js */,
 				69975F582FC47EE900F9B4A0 /* sendBackspace.js */,
@@ -336,6 +340,7 @@
 				AB100000000000000000000B /* setModifiers.js in Resources */,
 				AB1000000000000000000008 /* sendCharacter.js in Resources */,
 				AB1000000000000000000005 /* sendKey.js in Resources */,
+				AB1000000000000000000014 /* sendHardwareKey.js in Resources */,
 				AB1000000000000000000002 /* keyboardHelpers.js in Resources */,
 				69557BDF2FC790A400B24E91 /* sendBackspace.js in Resources */,
 				69DB11F52F6CA43700266234 /* bwLP-Remote-LaunchScreen.storyboard in Resources */,
@@ -356,6 +361,7 @@
 				AB100000000000000000000C /* setModifiers.js in Resources */,
 				AB1000000000000000000009 /* sendCharacter.js in Resources */,
 				AB1000000000000000000006 /* sendKey.js in Resources */,
+				AB1000000000000000000015 /* sendHardwareKey.js in Resources */,
 				AB1000000000000000000003 /* keyboardHelpers.js in Resources */,
 				69975F592FC47EF000F9B4A0 /* sendBackspace.js in Resources */,
 				69DB11F22F6CA43700266234 /* bwLP-Remote-LaunchScreen.storyboard in Resources */,
@@ -434,7 +440,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unifreiburg.bwlpremote;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -469,7 +475,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unifreiburg.bwlpremote;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -626,7 +632,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unifreiburg.osvdiclient;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -660,7 +666,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unifreiburg.osvdiclient;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
