@@ -11,9 +11,10 @@ import UniformTypeIdentifiers
 // MARK: - Endpoints
 
 private enum Endpoint {
-    static let home = "https://bwlehrpool.osvdi.uni-freiburg.de/"
-    static let start = "https://bwlehrpool.osvdi.uni-freiburg.de/"
-    static let appHost = "bwlehrpool.osvdi.uni-freiburg.de"
+    static let home = "https://dev.osvdi.uni-freiburg.de/test/"
+    static let start = "https://dev.osvdi.uni-freiburg.de/test/"
+    /// Hosts, die zur App gehören (dort wird keine Navigationsleiste angezeigt).
+    static let appHosts: Set<String> = ["dev.osvdi.uni-freiburg.de", "bwlehrpool.osvdi.uni-freiburg.de"]
     static let authPrefix = "https://auth.dev.escience.uni-freiburg.de/realms/osvdi/protocol/openid-connect/"
 }
 
@@ -57,7 +58,7 @@ struct VMView: View {
     /// Die Start-URL liegt auf bwLehrpool, daher ist sie von Beginn an ausgeblendet; ebenso in der SPICE-Session.
     private var showsNavigationRibbon: Bool {
         guard !shouldForceLandscape, let host = currentURL?.host() else { return false }
-        return host != Endpoint.appHost
+        return !Endpoint.appHosts.contains(host)
     }
 
     /// Controller-Modus: externes Display verbunden und eine VM-Session (Landscape) aktiv.

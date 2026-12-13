@@ -158,7 +158,7 @@ private extension UIResponder {
 
 struct WebView: UIViewRepresentable {
 
-    private static let spiceURLPrefix = "https://bwlehrpool.osvdi.uni-freiburg.de/spice-html5/#spice+tls://"
+    private static let spiceURLPrefix = "https://dev.osvdi.uni-freiburg.de/spice-html5/#spice+tls://"
 
     let urlString: String
     @Binding var isLoading: Bool
